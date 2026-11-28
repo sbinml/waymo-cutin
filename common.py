@@ -487,3 +487,20 @@ def fit_early_stopping(lib, c, X_fit, y_fit, X_val, y_val, threads=8):
                 break
             model.set_params(max_iter=min(len(aps) + PATIENCE, MAX_ROUNDS))
         return 1 / (1 + np.exp(-best_scores)), best, len(aps)
+
+
+def run_chosen(lib, chosen, X, data, feature_set, folds, fold_hash_value, root, threads=10, log=print):
+    """5단계에서 확정한 설정(chosen: results/stage5_search.json의 chosen[lib])을 한 입력에서 바깥 5-fold로 돌린다.
+
+    저장 설정은 tuning 노트북의 본평가와 같아, 선택 76개에서는 5단계 예측을 그대로 읽는다.
+    """
+    fold_id = np.zeros(len(data.y), dtype=np.int8)
+    for i, (_, held) in enumerate(folds, 1):
+        fold_id[held] = i
+    label = f"S_{lib}"
+    build = lambda w: make_search_model(lib, chosen["config"], chosen["rounds"], w, threads)
+    settings = dict(label=label, feature_set=feature_set, folds=fold_hash_value,
+                    data=data_hash(X, data.names[feature_set], data.y, data.ids, fold_id),
+                    model=build(1.0).get_params(), balanced=SEARCH_BALANCED[lib], versions=versions(), threads=threads)
+    return run_cv(label, build, X, data.y, data.ids, folds, Path(root) / feature_set, settings, threads,
+                  balanced=(lib == "xgboost"), log=log)   # HGB는 class_weight="balanced"가 처리한다
