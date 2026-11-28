@@ -347,3 +347,143 @@ def write_json(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False, default=float) + "\n", encoding="utf-8")
     return path
+
+
+# ---------- 탐색용 내부 분할과 한 번 학습 결과 저장 ----------
+
+def inner_split(y, groups, folds, fold):
+    """plan.md 6절: 바깥 fold(1~5)의 학습 구간을 주행 구간 단위로 내부 학습(60%)·내부 검증(20%)으로 나눈다.
+
+    StratifiedGroupKFold(n_splits=4, shuffle=True, random_state=1729 + fold)의 첫 분할을 쓴다.
+    """
+    from sklearn.model_selection import StratifiedGroupKFold
+    fit, _ = folds[fold - 1]
+    splitter = StratifiedGroupKFold(n_splits=4, shuffle=True, random_state=SEED + fold)
+    tr, va = next(splitter.split(np.zeros(len(fit)), y[fit], groups[fit]))
+    inner_fit, inner_val = fit[tr], fit[va]
+    assert not np.intersect1d(groups[inner_fit], groups[inner_val]).size
+    return inner_fit, inner_val
+
+
+def run_once(root, settings, compute, log=print, name=""):
+    """한 번의 학습·예측 결과(점수, 시간, 덧붙일 정보)를 설정 해시 폴더에 저장한다. 있으면 읽기만 한다.
+
+    compute()는 (scores, seconds, extra_dict)를 돌려준다.
+    """
+    key = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    folder = Path(root) / key
+    path = folder / "scores.npz"
+    if path.is_file():
+        with np.load(path) as saved:
+            scores, seconds = saved["scores"], saved["seconds"].item()
+        extra = json.loads((folder / "extra.json").read_text())
+        log(f"{name} · 저장값 · {seconds:.1f}초")
+        return scores, seconds, extra
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "settings.json").write_text(json.dumps(settings, indent=2, sort_keys=True, default=str))
+    scores, seconds, extra = compute()
+    (folder / "extra.json").write_text(json.dumps(extra, default=float))
+    with tempfile.NamedTemporaryFile(dir=folder, suffix=".npz", delete=False) as tmp:
+        np.savez_compressed(tmp, scores=scores, seconds=seconds)
+    Path(tmp.name).replace(path)
+    log(f"{name} · 학습 · {seconds:.1f}초")
+    return scores, float(seconds), extra
+
+
+# ---------- 5단계 부스팅 탐색 (plan.md 5·6절) ----------
+
+SEARCH_LIBS = ("hgb", "xgboost", "lightgbm")
+MAX_ROUNDS, PATIENCE = 1500, 50
+# 1단계 결과로 고정한 양성 가중치: HGB balanced(A0), XGBoost 음성/양성(A2), LightGBM 1(A3)
+SEARCH_BALANCED = {"hgb": True, "xgboost": True, "lightgbm": False}
+
+
+def sample_configs(lib, n=30, seed=SEED):
+    """라이브러리별 무작위 설정 n개. seed가 같으면 같은 번호의 시도는 항상 같은 설정이다."""
+    rng = np.random.default_rng([seed, SEARCH_LIBS.index(lib)])
+    log_uniform = lambda lo, hi: float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
+    configs = []
+    for trial in range(n):
+        c = {"trial": trial, "learning_rate": log_uniform(0.015, 0.15),
+             "colsample": float(rng.uniform(0.5, 1.0)), "l2": log_uniform(0.1, 20.0)}
+        if lib == "xgboost":
+            size = [("leaves", 15), ("leaves", 31), ("leaves", 63), ("leaves", 127),
+                    ("depth", 4), ("depth", 6), ("depth", 8)][rng.integers(7)]
+            c.update(tree=size[0], size=size[1], min_child_weight=log_uniform(1.0, 50.0),
+                     subsample=float(rng.uniform(0.6, 1.0)))
+        else:
+            c.update(tree="leaves", size=int(rng.choice([15, 31, 63, 127])),
+                     min_leaf=int(rng.choice([20, 40, 80, 150])))
+            if lib == "lightgbm":
+                c["subsample"] = float(rng.uniform(0.6, 1.0))
+        configs.append(c)
+    return configs
+
+
+def make_search_model(lib, c, rounds, weight=1.0, threads=8):
+    if lib == "hgb":
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        return HistGradientBoostingClassifier(
+            learning_rate=c["learning_rate"], max_leaf_nodes=c["size"], min_samples_leaf=c["min_leaf"],
+            max_features=c["colsample"], l2_regularization=c["l2"], max_iter=rounds,
+            class_weight="balanced", early_stopping=False, random_state=SEED)
+    if lib == "xgboost":
+        from xgboost import XGBClassifier
+        tree = (dict(grow_policy="lossguide", max_leaves=c["size"], max_depth=0) if c["tree"] == "leaves"
+                else dict(grow_policy="depthwise", max_depth=c["size"], max_leaves=0))
+        return XGBClassifier(tree_method="hist", device="cpu", n_estimators=rounds, learning_rate=c["learning_rate"],
+                             min_child_weight=c["min_child_weight"], subsample=c["subsample"],
+                             colsample_bytree=c["colsample"], reg_lambda=c["l2"], scale_pos_weight=weight,
+                             eval_metric="aucpr", random_state=SEED, n_jobs=threads, **tree)
+    if lib == "lightgbm":
+        from lightgbm import LGBMClassifier
+        return LGBMClassifier(device_type="cpu", n_estimators=rounds, learning_rate=c["learning_rate"],
+                              num_leaves=c["size"], min_child_samples=c["min_leaf"], subsample=c["subsample"],
+                              subsample_freq=1, colsample_bytree=c["colsample"], reg_lambda=c["l2"],
+                              scale_pos_weight=weight, random_state=SEED, n_jobs=threads, verbosity=-1)
+    raise ValueError(lib)
+
+
+def positive_weight(lib, y_fit):
+    if SEARCH_BALANCED[lib] and lib != "hgb":   # HGB는 class_weight="balanced"가 처리한다
+        return float((len(y_fit) - y_fit.sum()) / y_fit.sum())
+    return 1.0
+
+
+def fit_early_stopping(lib, c, X_fit, y_fit, X_val, y_val, threads=8):
+    """내부 검증 AP로 반복 수를 정한다. (내부 검증 점수, 최적 반복 수, 실제 학습한 반복 수)를 돌려준다."""
+    from threadpoolctl import threadpool_limits
+    weight = positive_weight(lib, y_fit)
+    with threadpool_limits(limits=threads):
+        if lib == "xgboost":
+            model = make_search_model(lib, c, MAX_ROUNDS, weight, threads)
+            model.set_params(early_stopping_rounds=PATIENCE)
+            model.fit(X_fit, y_fit, eval_set=[(X_val, y_val)], verbose=False)
+            best = int(model.best_iteration) + 1
+            scores = model.predict_proba(X_val, iteration_range=(0, best))[:, 1]
+            return scores, best, int(model.get_booster().num_boosted_rounds())
+        if lib == "lightgbm":
+            import lightgbm
+            model = make_search_model(lib, c, MAX_ROUNDS, weight, threads)
+            model.fit(X_fit, y_fit, eval_set=[(X_val, y_val)], eval_metric="average_precision",
+                      callbacks=[lightgbm.early_stopping(PATIENCE, first_metric_only=True, verbose=False)])
+            best = int(model.best_iteration_)
+            scores = model.predict_proba(X_val, num_iteration=best)[:, 1]
+            return scores, best, len(model.evals_result_["valid_0"]["average_precision"])  # 조기 종료 뒤 모델은 best에서 잘린다
+        # HGB: early_stopping=True는 주행 구간을 섞으므로 쓰지 않는다. warm_start로 50회씩 늘리며 단계별 AP를 본다.
+        model = make_search_model(lib, c, PATIENCE, weight, threads)
+        model.set_params(warm_start=True)
+        aps, best_scores = [], None
+        while True:
+            model.fit(X_fit, y_fit)
+            for i, raw in enumerate(model.staged_decision_function(X_val)):
+                if i < len(aps):
+                    continue
+                aps.append(average_precision_score(y_val, raw))
+                if aps[-1] >= max(aps):
+                    best_scores = raw.copy()
+            best = int(np.argmax(aps)) + 1
+            if len(aps) >= MAX_ROUNDS or len(aps) - best >= PATIENCE:
+                break
+            model.set_params(max_iter=min(len(aps) + PATIENCE, MAX_ROUNDS))
+        return 1 / (1 + np.exp(-best_scores)), best, len(aps)
