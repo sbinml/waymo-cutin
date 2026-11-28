@@ -166,7 +166,19 @@ ExtraTrees, L1 로지스틱 회귀, 수치 구간화, 여러 번 줄여 뽑아 �
 
 - 팀 일정에 맞춰 A0와 신규 후보 1~2개만 validation에서 비교해 모델과 임계값을 정한다. 신규 후보의 이득이 확인되지 않으면 A0가 파트 A의 최종 후보다.
 - test는 모든 파트의 모델과 임계값이 고정된 뒤 한 번만 평가한다.
-- 이번 노트북에는 validation·test 평가 코드를 넣지 않는다.
+- train 단계 노트북(`cpu_baselines`, `report`, `tuning`)에는 validation·test 평가 코드를 넣지 않는다. validation 비교는 별도 노트북 `notebooks/validation.ipynb`에서 하고, test는 다루지 않는다.
+
+**validation 비교 규칙** (2026-11-28, 결과를 보기 전에 정함)
+
+| 항목 | 내용 |
+|---|---|
+| 비교 대상 | A0와 S_lightgbm(5단계 LightGBM 탐색 설정, 반복 638회 고정). 입력은 선택 76개 |
+| 학습 | train 전체(117,502건)로 한 번 학습한다. 설정·반복 수는 train 단계에서 정한 그대로 쓰고 validation을 보고 바꾸지 않는다 |
+| 주 지표 | validation AP. 주행 구간 단위 bootstrap(1,000회, seed 1729)에서 같은 표본으로 두 모델의 AP 차이를 모아 95% 구간을 낸다 |
+| 판정 | 구간 하한 > 0이면 "개선", 상한 < 0이면 "나빠짐", 그 외는 "개선 확인 안 됨". validation은 한 번 나눈 분할이라 4절의 fold 짝 비교 조건은 쓰지 않는다 |
+| 최종 후보 | "개선"이면 S_lightgbm, 아니면 A0 |
+| 임계값 | 최종 후보의 validation 예측에서 F1이 가장 높은 임계값(`src.dataset.validation_threshold`, 팀 baseline과 같은 규칙). 이 임계값을 test에 그대로 쓴다 |
+| 함께 적는 것 | F1·precision·recall(임계값을 고른 데이터라 낙관적), A0 validation precision에서의 재현율·잘못 경고·2~3초 전 탐지, 남은 시간별·차량 종류별 지표 |
 
 ## 6. 탐색 절차
 

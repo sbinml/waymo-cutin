@@ -12,6 +12,7 @@
 | 3 | 약한 구간 분석 | 완료 | `results/stage2_3_report.json`, `figures/03_pr_and_lead_recall.png` |
 | 4 | 로지스틱 회귀 · 랜덤 포레스트 소규모 점검 | 완료 | `results/stage4_reference_models.json` |
 | 5 | 부스팅 3종 하이퍼파라미터 탐색 | 완료 (후보 S_lightgbm) | `results/stage5_search.json`, `figures/02_search_history.png` |
+| V | validation 비교 (A0 대 S_lightgbm) | 완료 (최종 후보 S_lightgbm) | `results/validation_comparison.json` |
 
 상태는 `시작 전` / `진행 중` / `완료` 중 하나로 적는다.
 
@@ -218,3 +219,23 @@
   - LightGBM 후보는 양성 가중치가 1이라 확률이 낮게 나온다(같은 precision 임계값 0.218, A0 0.948). 임계값은 validation에서 정한다.
 - 판정·결정: 파트 A의 train 단계 필수 항목(plan.md 9절)을 마쳤다. validation에서 A0와 S_lightgbm을 비교해 모델과 임계값을 정한다. validation은 사용자가 지시할 때 실행한다.
 - 다음: 선택 항목(plan.md 5절) 또는 validation 비교. 팀에 선택 76개 A0 저장값 불일치를 확인한다.
+
+### 2026-11-28 · validation · A0 대 S_lightgbm 비교와 최종 후보 결정
+
+- 결정(실행 전): 사용자 지시("차례대로 가자")로 validation 비교를 시작했다. 판정 규칙이 plan.md에 없어 결과를 보기 전에 5절 "validation 비교 규칙"으로 적었다. validation은 한 번 나눈 분할이라 fold 짝 비교 조건은 빼고 주행 구간 bootstrap 구간만으로 판정한다. 임계값은 최종 후보의 validation F1 최대 지점(팀 규칙)이다.
+- 실행: `notebooks/validation.ipynb`(원본 `notebooks/source/validation.py`). 선택 76개. 두 모델을 train 전체(117,502건)로 한 번 학습해 validation(29,274건 · 양성 402 · 주행 구간 2,307)을 예측했다. 스레드 10, 학습 시간 A0 8.9초 · S_lightgbm 18.1초. `common.load_split`이 test를 거부하게 해 test는 읽지 않았다. 결과 `results/validation_comparison.json`.
+- 결과:
+
+  | 모델 | validation AP | ROC-AUC | F1 최대 임계값 | F1 (P / R) | 잘못 경고 | AP Waymo / 일반 | AP 0~1 / 1~2 / 2~3초 |
+  |---|---:|---:|---:|---|---:|---|---|
+  | A0 | 0.8610 | 0.9915 | 0.9140 | 0.8143 (0.839 / 0.791) | 61 | 0.923 / 0.842 | 0.943 / 0.899 / 0.495 |
+  | S_lightgbm | 0.8814 | 0.9929 | 0.1096 | 0.8146 (0.857 / 0.776) | 52 | 0.950 / 0.861 | 0.962 / 0.933 / 0.559 |
+
+  - AP 차이 +0.0203, 주행 구간 bootstrap 95% 구간 [+0.0098, +0.0314] → **개선**.
+  - A0 validation precision(0.8391) 이상에서 재현율이 가장 높은 지점: A0 recall 0.791 · 잘못 경고 61 · 2~3초 80/153, S_lightgbm recall 0.779 · 잘못 경고 59 · 2~3초 76/153. 0.5초 단위로는 2~2.5초 0.582 대 0.544, 2.5~3초 0.459 대 0.446이다. 이 한 지점에서는 S_lightgbm이 조금 낮다. 차이는 양성 5건 안쪽이고 validation 양성이 402건뿐이라 이 지점 하나의 비교는 흔들림이 크다. 그러나 train 교차검증에서 본 "같은 precision에서 2~3초 탐지가 더 많다"(291 대 273)는 validation에서는 재현되지 않았다.
+  - AP 이득은 주로 다른 precision 구간과 남은 시간 1~3초 구간의 순위(구간별 AP 1~2초 +0.034, 2~3초 +0.064)에서 나온다.
+- 판정·결정:
+  - 규칙대로 파트 A의 최종 후보는 **S_lightgbm**(선택 76개, LightGBM, 반복 638회, train 전체로 학습)이고, test에 쓸 임계값은 **0.10965**(validation F1 최대)다. F1 0.8146은 임계값을 고른 데이터의 값이라 낙관적이다.
+  - 임계값의 train 교차검증 값은 0.1231로 validation 값과 가깝다. A0는 0.9477 대 0.9140이다.
+  - test는 모든 파트의 모델과 임계값이 고정된 뒤 한 번만 평가한다(아직 하지 않음).
+- 다음: 선택 항목. validation을 이미 썼으므로 선택 항목은 분석·참고용으로만 하고 최종 후보를 바꾸지 않는다. 바꾸려면 validation을 다시 써야 해 공정한 비교가 아니다.

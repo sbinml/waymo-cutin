@@ -60,8 +60,15 @@ class TrainData:
 
 def load_train(data_dir=None, feature_sets=FEATURE_SETS):
     """train만 남긴다. 입력은 X_basic 또는 X_engineered의 열이고 samples.csv의 미래 정보는 입력에 넣지 않는다."""
+    return load_split("train", data_dir, feature_sets)
+
+
+def load_split(split, data_dir=None, feature_sets=FEATURE_SETS):
+    """한 분할만 남긴다. test는 최종 평가 전까지 읽지 않으므로 막는다."""
+    if split not in ("train", "validation"):
+        raise ValueError(f"{split}은 이 저장소에서 읽지 않는다 (train·validation만 허용).")
     data = load_dataset(Path(data_dir or DATA_DIR))
-    train = data.mask("train")
+    keep = data.mask(split)
     lists = {"basic_8": None, f"motion_{len(data.motion_names)}": data.motion_names,
              f"selected_{len(data.selected_names)}": data.selected_names,
              f"engineered_{len(data.engineered_names)}": data.engineered_names}
@@ -70,14 +77,14 @@ def load_train(data_dir=None, feature_sets=FEATURE_SETS):
         if key not in lists:
             raise ValueError(f"입력 {key}가 이 데이터셋에 없다. 가능한 값: {list(lists)}")
         if lists[key] is None:
-            X[key] = np.ascontiguousarray(data.basic[train])
+            X[key] = np.ascontiguousarray(data.basic[keep])
             names[key] = list(BASIC_FEATURES)
         else:
             cols = [data.engineered_names.index(n) for n in lists[key]]
-            X[key] = np.ascontiguousarray(data.engineered[np.ix_(train, cols)])
+            X[key] = np.ascontiguousarray(data.engineered[np.ix_(keep, cols)])
             names[key] = list(lists[key])
-    rows = [row for row, keep in zip(data.rows, train) if keep]
-    out = TrainData(X=X, names=names, y=data.y[train], ids=data.ids[train],
+    rows = [row for row, k in zip(data.rows, keep) if k]
+    out = TrainData(X=X, names=names, y=data.y[keep], ids=data.ids[keep],
                     groups=np.array([r["segment_id"] for r in rows]),
                     lead=np.array([float(r["lead_time_s"]) if r["lead_time_s"] else np.nan for r in rows]),
                     ref_type=np.array([r["reference_type"] for r in rows]))
