@@ -37,7 +37,7 @@ Waymo 차량 끼어들기 예측 팀 프로젝트에서 **파트 A(전통 ML)** 
 ## 하지 않는 것
 
 1. **`dataset_build.ipynb`와 그 원본 `notebooks/source/dataset_build.py`를 실행하지 않는다.** 공유 데이터셋 전체를 덮어쓴다.
-2. **validation·test로 점수, 그림, 분석을 만들지 않는다.** 실험은 train만 쓴다. validation은 팀 일정에 맞춰 사용자가 지시할 때만, test는 마지막에 한 번만 쓴다.
+2. **test는 쓰지 않는다.** 모든 파트의 모델과 임계값이 고정된 뒤 사용자가 지시할 때 한 번만 쓴다. 학습과 항목 안의 설정 선택은 train(교차검증)으로 한다. validation은 train으로 학습한 후보를 비교해 최종 모델과 임계값을 고르는 데만 쓰고(`docs/plan.md` 5절 validation 비교 규칙), 그 밖의 분석·그림은 train으로 만든다.
 3. **미래 정보를 모델 입력에 넣지 않는다.** `samples.csv`의 `auto_label`, `entry_*`, `lead_time_s`가 해당한다. 학습이 끝난 뒤 예측을 나눠 볼 때만 읽는다.
 4. **`waymo_dataset/`의 파일을 고치거나 지우지 않는다.**
 5. **팀 저장소(`Waymo_cut_in_Prediction/`)에 파일을 만들거나 고치지 않는다.** 코드는 읽기만 하고 import해서 쓴다.
