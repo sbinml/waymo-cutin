@@ -13,6 +13,7 @@
 | 4 | 로지스틱 회귀 · 랜덤 포레스트 소규모 점검 | 완료 | `results/stage4_reference_models.json` |
 | 5 | 부스팅 3종 하이퍼파라미터 탐색 | 완료 (후보 S_lightgbm) | `results/stage5_search.json`, `figures/02_search_history.png` |
 | V | validation 비교 (A0 대 S_lightgbm) | 완료 (최종 후보 S_lightgbm) | `results/validation_comparison.json` |
+| 선택 | 양성 가중치 · 앙상블 · 중요도 · undersampling · 확률 보정 | 완료 (최종 모델 E_boost3) | `results/extras.json`, `results/final_model.json`, `figures/04_feature_contributions.png`, `figures/05_calibration.png` |
 
 상태는 `시작 전` / `진행 중` / `완료` 중 하나로 적는다.
 
@@ -247,3 +248,20 @@
 - 비용과 대응: validation을 쓸수록 그 점수는 낙관적이 된다. validation 점수는 고르는 데만 쓰고 성능은 test로 보고한다. 항목 안의 설정 선택은 train 교차검증으로 끝내고 validation에는 항목당 1~2개만 올린다(최대 4번). 판정은 기존 규칙(현재 최종 모델 대비 bootstrap 95% 구간 하한 > 0이면 교체)을 그대로 쓴다.
 - 고친 문서: `plan.md` 4절 데이터 용도 표, 5절 선택 항목과 validation 비교 규칙, `AGENTS.md` 금지 2번.
 - validation 비교 횟수: 지금까지 1번(A0 대 S_lightgbm).
+
+### 2026-11-28 · 선택 항목 1~5 · 최종 모델 E_boost3로 교체
+
+- 실행: `notebooks/extras.ipynb`(원본 `notebooks/source/extras.py`). 선택 76개, 스레드 10, 전체 약 23분. 교차검증은 1~5단계와 같은 fold다. validation 후보는 train 전체로 학습했다. 결과 `results/extras.json`, `results/final_model.json`, 그림 `figures/04_feature_contributions.png`, `figures/05_calibration.png`. test는 읽지 않았다.
+- 1 · 양성 가중치(S_lightgbm 설정, train 교차검증 AP): 1 → 0.8403, 8.5 → 0.8384, 학습 fold 음성/양성 → 0.8387. 현재 가중치 1이 가장 높아 validation에 올리지 않았다.
+- 2 · 앙상블(train 교차검증 AP): E_boost3(탐색 3종의 가중치를 되돌린 logit 평균) 0.8443, E_seed5(S_lightgbm seed 1729~1733 평균) 0.8422. seed별 AP는 0.8392~0.8406이다.
+  - validation 2번째 비교: E_boost3 0.88471 대 S_lightgbm 0.88135, 차이 95% 구간 [+0.00004, +0.00659] → **개선**. 최종 모델을 E_boost3로 바꿨다. 구간 하한이 0에 매우 가깝고 validation을 이미 여러 번 썼으므로 이득은 작고 불확실하다고 본다.
+  - validation 3번째 비교: E_seed5 0.88510 대 E_boost3 0.88471, 구간 [−0.00261, +0.00358] → 개선 확인 안 됨. E_boost3를 유지했다.
+- 3 · 중요도(train 5-fold 평가 구간의 TreeSHAP `pred_contrib`, 평균 |기여도|): 두 모델 모두 `fwd_pred_2`(2초 뒤 앞뒤 위치 예측)가 압도적 1위다(S_lightgbm 0.90, S_xgboost 1.59 logit, 2위의 4배 이상). 상위 15개 중 10개가 겹친다: `fwd_pred_2`, `own_off`, `outer_line_dist`, `tgt_lead_headway`, `d_ref_lane`, `tgt_yaw_rate_2`, `ref_lead_minus_tgt`, `yaw_quad`, `lat_pred_fit_2`, `fwd`. S_xgboost는 `lat_pred_fit_2`(2위)와 `tgt_lat_vel_lane`(3위)에 더 기대고, S_lightgbm은 앞차 관련 feature(`ref_lead_minus_tgt`, `tgt_lead_headway`, `ref_lead_dist`)를 위에 둔다. LightGBM 기여도 합과 교차검증 logit의 차이는 최대 1.2e-11로 계산이 맞다. 기여도는 모델이 기대는 정도이며 인과를 뜻하지 않는다.
+- 4 · 음성 undersampling(train 교차검증 AP): 1:10 → 0.8246, 1:30 → 0.8338. 둘 다 S_lightgbm(0.8403)보다 낮다.
+  - validation 4번째 비교: S_lightgbm_under30 0.87852 대 E_boost3 0.88471, 구간 [−0.01093, −0.00139] → 나빠짐. E_boost3를 유지했다.
+- 5 · 확률 보정(E_boost3의 train 교차검증 예측): 모든 확률 구간에서 예측이 실제 비율보다 낮다. 예를 들어 예측 0.003~0.01 구간의 실제 양성 비율은 0.155, 0.1~0.3 구간은 0.552다. 평균 예측 0.0084 대 실제 0.0135, Brier 0.0052, ECE 0.0051이다. 가중치를 준 두 모델의 확률을 log(음성/양성)만큼 되돌린 보정이 지나쳤을 가능성이 크다. 결정은 임계값으로 하므로 순위(AP)와 경보에는 영향이 없다. 확률 자체를 위험도로 쓰려면 따로 보정이 필요하다.
+- 판정·결정:
+  - **최종 모델은 E_boost3**, test에 쓸 임계값은 **0.035808**(validation F1 최대)이다. validation AP 0.88471, 그 임계값의 F1 0.8182(P 0.8560 / R 0.7836)는 임계값을 고른 데이터의 값이라 낙관적이다. 만드는 방법은 `results/final_model.json`에 적었다.
+  - validation 비교는 모두 4번 했다(A0→S_lightgbm 개선, S_lightgbm→E_boost3 개선, E_seed5 개선 확인 안 됨, under30 나빠짐).
+  - E_boost3는 모델 세 개를 학습해야 한다. train 전체 학습 시간(스레드 10)은 S_hgb 14초, S_xgboost 48초, S_lightgbm 18초다.
+- 다음: 팀에 선택 76개 A0 저장값 불일치를 확인한다. test는 모든 파트의 모델이 고정된 뒤 사용자가 지시할 때 한 번 평가한다.

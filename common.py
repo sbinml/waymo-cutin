@@ -427,13 +427,13 @@ def sample_configs(lib, n=30, seed=SEED):
     return configs
 
 
-def make_search_model(lib, c, rounds, weight=1.0, threads=8):
+def make_search_model(lib, c, rounds, weight=1.0, threads=8, seed=SEED):
     if lib == "hgb":
         from sklearn.ensemble import HistGradientBoostingClassifier
         return HistGradientBoostingClassifier(
             learning_rate=c["learning_rate"], max_leaf_nodes=c["size"], min_samples_leaf=c["min_leaf"],
             max_features=c["colsample"], l2_regularization=c["l2"], max_iter=rounds,
-            class_weight="balanced", early_stopping=False, random_state=SEED)
+            class_weight="balanced", early_stopping=False, random_state=seed)
     if lib == "xgboost":
         from xgboost import XGBClassifier
         tree = (dict(grow_policy="lossguide", max_leaves=c["size"], max_depth=0) if c["tree"] == "leaves"
@@ -441,13 +441,13 @@ def make_search_model(lib, c, rounds, weight=1.0, threads=8):
         return XGBClassifier(tree_method="hist", device="cpu", n_estimators=rounds, learning_rate=c["learning_rate"],
                              min_child_weight=c["min_child_weight"], subsample=c["subsample"],
                              colsample_bytree=c["colsample"], reg_lambda=c["l2"], scale_pos_weight=weight,
-                             eval_metric="aucpr", random_state=SEED, n_jobs=threads, **tree)
+                             eval_metric="aucpr", random_state=seed, n_jobs=threads, **tree)
     if lib == "lightgbm":
         from lightgbm import LGBMClassifier
         return LGBMClassifier(device_type="cpu", n_estimators=rounds, learning_rate=c["learning_rate"],
                               num_leaves=c["size"], min_child_samples=c["min_leaf"], subsample=c["subsample"],
                               subsample_freq=1, colsample_bytree=c["colsample"], reg_lambda=c["l2"],
-                              scale_pos_weight=weight, random_state=SEED, n_jobs=threads, verbosity=-1)
+                              scale_pos_weight=weight, random_state=seed, n_jobs=threads, verbosity=-1)
     raise ValueError(lib)
 
 
@@ -511,3 +511,42 @@ def run_chosen(lib, chosen, X, data, feature_set, folds, fold_hash_value, root, 
                     model=build(1.0).get_params(), balanced=SEARCH_BALANCED[lib], versions=versions(), threads=threads)
     return run_cv(label, build, X, data.y, data.ids, folds, Path(root) / feature_set, settings, threads,
                   balanced=(lib == "xgboost"), log=log)   # HGB는 class_weight="balanced"가 처리한다
+
+
+# ---------- 선택 항목 (plan.md 5절) ----------
+
+def logit(p, eps=1e-12):
+    p = np.clip(p, eps, 1 - eps)
+    return np.log(p) - np.log1p(-p)
+
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+
+def undo_weight(p, factor):
+    """양성 가중치나 음성 undersampling으로 양성 odds가 factor배 커진 확률을 되돌린다: logit − log(factor)."""
+    return sigmoid(logit(p) - np.log(factor))
+
+
+class UnderSampled:
+    """학습 fold의 음성을 양성:음성 = 1:ratio로 줄여 base를 학습하고, 예측 확률은 줄인 배수만큼 되돌린다."""
+
+    def __init__(self, base, ratio, seed=SEED):
+        self.base, self.ratio, self.seed = base, ratio, seed
+
+    def get_params(self, deep=True):
+        return {"ratio": self.ratio, "seed": self.seed, "base": self.base.get_params()}
+
+    def fit(self, X, y):
+        pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+        keep = min(len(neg), int(round(self.ratio * len(pos))))
+        chosen = np.random.default_rng(self.seed).choice(neg, keep, replace=False)
+        rows = np.sort(np.r_[pos, chosen])
+        self.factor_ = len(neg) / keep
+        self.base.fit(X[rows], y[rows])
+        return self
+
+    def predict_proba(self, X):
+        p = undo_weight(self.base.predict_proba(X)[:, 1], self.factor_)
+        return np.column_stack([1 - p, p])
