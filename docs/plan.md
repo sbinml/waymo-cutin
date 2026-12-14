@@ -41,7 +41,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 데이터 | train만 쓴다. validation·test는 점수·그림·분석에 쓰지 않는다. `dataset_build.ipynb`는 실행하지 않는다 |
+| 데이터 | 학습·설정 선택·분석·그림은 train만 쓴다. validation은 후보 비교와 임계값 결정에만 쓰고(5절 validation 비교 규칙), test는 쓰지 않는다. `dataset_build.ipynb`는 실행하지 않는다 |
 | 교차검증 | `GroupKFold(n_splits=5)`, 그룹은 `segment_id`. baseline·파트 D와 같은 fold가 되도록 scikit-learn 1.9.1을 쓴다 |
 | 입력 | 기본 8개 · 움직임 64개 · 선택 76개 · 전체 99개. 새 feature는 만들지 않는다. 학습 fold 안에서만 맞추는 전처리(스케일링, 결측 표시 열)는 허용한다 |
 | 결측 | 99개 중 도로 feature 23개 열에 결측이 있다. 부스팅 3종은 결측을 그대로 넣고, 로지스틱 회귀·랜덤 포레스트는 중앙값으로 채운다 |
@@ -222,16 +222,17 @@ ExtraTrees, L1 로지스틱 회귀, 수치 구간화, 여러 번 줄여 뽑아 �
 
 ## 7. 노트북과 코드
 
-| 파일 | 내용 |
-|---|---|
 모든 파일은 이 저장소(파트 A 전용 개인 저장소)의 루트 아래에 둔다. 팀 저장소(`Waymo_cut_in_Prediction/`)는 참고용으로 읽기만 하며, 데이터 로더(`src.dataset`)·baseline 모델(`src.models.boosting`)·그림 스타일(`src.plots.style`)을 import해 쓴다. A0가 baseline과 같은 코드로 학습되게 하기 위해서다.
 
 | 파일 | 내용 |
 |---|---|
 | `notebooks/cpu_baselines.ipynb` | 0~1단계. XGBoost는 잎 15개 설정, LightGBM은 `reg_lambda=1.0` |
-| `notebooks/report.ipynb` | 2~3단계, 선택 2·3·5, 그림. 2단계 외에는 저장된 예측을 읽어 쓴다 |
-| `notebooks/tuning.ipynb` | 4~5단계, 선택 1·4 |
-| `common.py` | 세 노트북이 함께 쓰는 함수: 경로, 실험 실행과 저장, 평가, 짝 비교, bootstrap |
+| `notebooks/report.ipynb` | 2~3단계와 그림. 2단계 외에는 저장된 예측을 읽어 쓴다 |
+| `notebooks/tuning.ipynb` | 4~5단계 |
+| `notebooks/validation.ipynb` | validation 비교 1번째(A0 대 S_lightgbm) |
+| `notebooks/extras.ipynb` | 선택 1~5, validation 비교 2~4번째, 최종 모델 기록 |
+| `common.py` | 노트북이 함께 쓰는 함수: 경로, 실험 실행과 저장, 평가, 짝 비교, bootstrap, 탐색 |
+| `report_figures.py` | 보고서용 그림 4장을 `results/*.json`에서 다시 그린다(`figures/report/`). 학습은 하지 않는다 |
 | `notebooks/source/*.py`, `build_notebooks.py` | 노트북 원본(`# %%` 셀 구분)과 변환 스크립트. 원본을 고친 뒤 노트북을 다시 만든다 |
 
 - **가상환경**: uv로 관리한다. 버전은 `requirements.txt`에 고정하고, 저장소 루트에서 아래 명령으로 `.venv`를 만든다. 패키지를 더할 때는 이 파일을 고친 뒤 같은 설치 명령을 다시 실행한다. 노트북에서는 `.venv`의 Python 3.12 커널을 고른다. 데스크탑에서도 같은 명령을 쓰고, uv가 없는 Colab에서만 같은 파일을 `pip install -r`로 설치한다.
@@ -284,7 +285,7 @@ ExtraTrees, L1 로지스틱 회귀, 수치 구간화, 여러 번 줄여 뽑아 �
 |---|---|---|
 | 1 | `role.md`의 비교 기준(0.828 / 0.707 / 0.827)이 11-20 구축본 수치임 | 이 계획은 현재 결과(0.826 / 0.706 / 0.826)를 쓴다. 팀에 알려 다른 파트도 같은 값을 쓰게 한다 |
 | 1-1 | 선택 76개 A0가 저장값(0.82648)과 다르게 재현됨(0.82556) | 원인(당시 선택 목록) 확인 불가로 미해결. 비교는 재현값으로 했고, 공유할 때 재현값과 차이를 함께 적는다 |
-| 2 | 파트 A 결과를 팀 저장소에 어떻게 공유할지 | 2026-11-28부터 파트 A는 이 개인 저장소에서 작업하고 팀 저장소는 읽기만 한다. 공유 방법은 팀과 정한다 |
+| 2 | 파트 A 결과를 팀 저장소에 어떻게 공유할지 | 2026-12-14 결정: 이 저장소의 내용을 팀 저장소의 `part-a/tabular-ml` 브랜치 `part_a/` 폴더에 올리고(PR 없이 브랜치만), 이 저장소를 원본으로 함께 알린다. 2026-12-15에 main에 합쳐진 것을 확인했다 |
 | 3 | validation 평가 시점 | 팀 일정이 정해지면 5절의 별도 진행 항목을 실행한다 |
 
 ## 부록 · 초안과 검토에서 정한 것

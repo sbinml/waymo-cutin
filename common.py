@@ -18,8 +18,10 @@ from sklearn.metrics import average_precision_score, precision_recall_curve
 from sklearn.model_selection import GroupKFold
 
 # 경로. 다른 위치면 환경 변수 WAYMO_TEAM_REPO, WAYMO_DATA_DIR로 지정한다.
-ROOT = Path(__file__).resolve().parent                    # 이 저장소: 코드·노트북·결과·그림
-TEAM = Path(os.environ.get("WAYMO_TEAM_REPO", ROOT / "Waymo_cut_in_Prediction"))
+ROOT = Path(__file__).resolve().parent                    # 이 폴더: 코드·노트북·결과·그림
+# 팀 저장소: 이 폴더가 팀 저장소 안(part_a/)에 있으면 그 저장소, 아니면 이 폴더 아래의 Waymo_cut_in_Prediction
+TEAM = Path(os.environ.get("WAYMO_TEAM_REPO") or (
+    ROOT.parent if (ROOT.parent / "src/dataset.py").is_file() else ROOT / "Waymo_cut_in_Prediction"))
 DATA_DIR = Path(os.environ.get("WAYMO_DATA_DIR") or next(
     (p for p in (ROOT / "waymo_dataset/dataset", TEAM / "data/dataset") if (p / "inputs.npz").is_file()),
     ROOT / "waymo_dataset/dataset"))

@@ -55,3 +55,6 @@ Thumbs.db
 
 # ===== Claude Code 설정 =====
 .claude/
+
+# 팀 보고서를 채운 사본 (원본은 팀 Google Docs)
+docs/team_report_filled.*

@@ -29,6 +29,8 @@ Waymo 차량 끼어들기 예측 팀 프로젝트에서 **파트 A(전통 ML)** 
 | `notebooks/source/*.py` | 노트북 원본(`# %%` 셀 구분). 노트북은 원본을 고친 뒤 `build_notebooks.py`로 만든다 | 포함 |
 | `notebooks/*.ipynb` | 실행한 노트북 | 포함 |
 | `results/`, `figures/` | 결과 JSON·CSV, 그림 | 포함 |
+| `report_figures.py`, `figures/report/` | 보고서용 그림. `results/*.json`에서 다시 그리며 학습은 하지 않는다 | 포함 |
+| `docs/report_part_a.md` | 팀 보고서에 붙여넣을 파트 A 원고 | 포함 |
 | `runs/` | 표본별 fold와 fold별 예측 캐시 | 제외(`.gitignore`의 `runs/`, `*.npz`) |
 | `.venv/` | 가상환경 | 제외 |
 
@@ -40,7 +42,7 @@ Waymo 차량 끼어들기 예측 팀 프로젝트에서 **파트 A(전통 ML)** 
 2. **test는 쓰지 않는다.** 모든 파트의 모델과 임계값이 고정된 뒤 사용자가 지시할 때 한 번만 쓴다. 학습과 항목 안의 설정 선택은 train(교차검증)으로 한다. validation은 train으로 학습한 후보를 비교해 최종 모델과 임계값을 고르는 데만 쓰고(`docs/plan.md` 5절 validation 비교 규칙), 그 밖의 분석·그림은 train으로 만든다.
 3. **미래 정보를 모델 입력에 넣지 않는다.** `samples.csv`의 `auto_label`, `entry_*`, `lead_time_s`가 해당한다. 학습이 끝난 뒤 예측을 나눠 볼 때만 읽는다.
 4. **`waymo_dataset/`의 파일을 고치거나 지우지 않는다.**
-5. **팀 저장소(`Waymo_cut_in_Prediction/`)에 파일을 만들거나 고치지 않는다.** 코드는 읽기만 하고 import해서 쓴다.
+5. **팀 저장소(`Waymo_cut_in_Prediction/`)에 파일을 만들거나 고치지 않는다.** 코드는 읽기만 하고 import해서 쓴다. 팀에 공유할 때는 이 저장소의 내용을 팀 저장소의 `part-a/tabular-ml` 브랜치 `part_a/` 폴더에 그대로 옮기며(`docs/log.md` 2026-12-14), 사용자가 지시할 때만 한다.
 6. **commit, push는 사용자가 요청할 때만 한다.**
 
 ## 실험 조건
